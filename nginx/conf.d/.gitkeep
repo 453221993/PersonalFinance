@@ -1,0 +1,2 @@
+# nginx 在运行时读取本目录的 *.conf。app.conf 由 scripts/init-letsencrypt.sh 从
+# nginx/templates/ 生成，已在 .gitignore 中排除。这个 .gitkeep 仅用于把空目录提交进仓库。
