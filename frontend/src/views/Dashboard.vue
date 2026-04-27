@@ -81,6 +81,12 @@
             <span class="fund-code">{{ h.fund_code }}</span>
           </div>
           <div class="holding-amount num">{{ formatMoney(h.amount) }}</div>
+          <div class="holding-yield num" :class="yieldChangeClass(h)">
+            {{ formatYield(h) }}
+          </div>
+          <div class="holding-daily num" :class="rowChangeClass(h)">
+            {{ formatMoney(h.daily_profit) }}
+          </div>
           <div class="holding-change num" :class="rowChangeClass(h)">
             {{ formatPct(h.daily_profit, h.amount) }}
           </div>
@@ -112,9 +118,11 @@ const holdings = ref([])
 
 const currentAsset = computed(() => intraday.value.current_asset || 0)
 const baselineAsset = computed(() => intraday.value.baseline_asset || 0)
-const todayProfit = computed(() => intraday.value.total_profit_today || 0)
+const todayProfit = computed(() =>
+  holdings.value.reduce((s, h) => s + (h.daily_profit || 0), 0)
+)
 const todayProfitPct = computed(() => {
-  const base = baselineAsset.value
+  const base = holdings.value.reduce((s, h) => s + (h.amount || 0), 0)
   if (!base) return 0
   return (todayProfit.value / base) * 100
 })
@@ -174,6 +182,22 @@ function formatPct(profit, base) {
 
 function rowChangeClass(h) {
   const v = h.daily_profit
+  if (v > 0) return 'is-up'
+  if (v < 0) return 'is-down'
+  return 'is-flat'
+}
+
+function formatYield(h) {
+  if (!h.cost_nav || h.cost_nav <= 0) return '-'
+  const costBasis = h.shares * h.cost_nav
+  if (!costBasis) return '-'
+  const pct = (h.total_profit / costBasis) * 100
+  const sign = pct > 0 ? '+' : ''
+  return `${sign}${pct.toFixed(2)}%`
+}
+
+function yieldChangeClass(h) {
+  const v = h.total_profit
   if (v > 0) return 'is-up'
   if (v < 0) return 'is-down'
   return 'is-flat'
@@ -547,7 +571,7 @@ watch(hasData, (v) => {
 }
 .holding-row {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto auto auto auto;
   gap: var(--space-6);
   align-items: center;
   padding: var(--space-4) var(--space-5);
@@ -586,6 +610,28 @@ watch(hasData, (v) => {
   color: var(--text-secondary);
   font-feature-settings: "tnum";
 }
+.holding-yield {
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  min-width: 90px;
+  text-align: right;
+  font-feature-settings: "tnum";
+}
+.holding-yield.is-up { color: var(--up); }
+.holding-yield.is-down { color: var(--down); }
+.holding-yield.is-flat { color: var(--text-muted); }
+
+.holding-daily {
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  min-width: 100px;
+  text-align: right;
+  font-feature-settings: "tnum";
+}
+.holding-daily.is-up { color: var(--up); }
+.holding-daily.is-down { color: var(--down); }
+.holding-daily.is-flat { color: var(--text-muted); }
+
 .holding-change {
   font-size: var(--text-base);
   font-weight: var(--weight-medium);

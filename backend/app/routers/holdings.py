@@ -1,3 +1,5 @@
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app import models, schemas
@@ -5,6 +7,8 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.services.fund_data import fetch_fund_data, fetch_fund_history, search_funds
 from app.services.trade_calendar import last_trading_day
+
+TZ_SH = ZoneInfo("Asia/Shanghai")
 
 router = APIRouter(prefix="/holdings", tags=["holdings"])
 
@@ -30,10 +34,19 @@ async def backfill_fund_name(fund: models.Fund) -> bool:
 async def get_holdings(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     holdings = db.query(models.Holding).filter(models.Holding.user_id == current_user.id).all()
     result = []
+    today = datetime.now(TZ_SH).date()
     for h in holdings:
         fund = h.fund
-        current_nav = fund.estimate_nav if fund and fund.estimate_nav else (fund.latest_nav if fund else None)
         latest_nav = fund.latest_nav if fund else None
+
+        # 只使用当天的 estimate_nav，防止 QDII 等陈旧数据干扰
+        use_estimate = (
+            fund.estimate_nav is not None
+            and fund.estimate_time is not None
+            and fund.estimate_time.date() == today
+        )
+        current_nav = fund.estimate_nav if use_estimate else latest_nav
+
         prev_date = last_trading_day()
         prev_nav = None
         if fund:
@@ -42,6 +55,15 @@ async def get_holdings(db: Session = Depends(get_db), current_user: models.User 
                 models.DailyNetValue.date == prev_date
             ).first()
             prev_nav = prev.nav if prev else latest_nav
+
+            # 如果 current_nav 和 prev_nav 相同（都是 latest_nav），找更早的 DNV
+            if current_nav == prev_nav and fund.latest_nav_date:
+                earlier = db.query(models.DailyNetValue).filter(
+                    models.DailyNetValue.fund_code == fund.code,
+                    models.DailyNetValue.date < fund.latest_nav_date
+                ).order_by(models.DailyNetValue.date.desc()).first()
+                if earlier:
+                    prev_nav = earlier.nav
 
         amount = h.shares * (current_nav or 0)
         daily_profit = h.shares * (current_nav - prev_nav) if current_nav and prev_nav else 0
@@ -69,10 +91,13 @@ async def create_holding(h_in: schemas.HoldingCreate, db: Session = Depends(get_
     if not fund:
         fetched = await fetch_fund_data(h_in.fund_code)
         name = fetched.get("name") if fetched else h_in.fund_code
+        nav_date_str = fetched.get("nav_date") if fetched else None
+        nav_date = date.fromisoformat(nav_date_str) if nav_date_str else None
         fund = models.Fund(
             code=h_in.fund_code,
             name=name or h_in.fund_code,
             latest_nav=(fetched.get("nav") if fetched else None),
+            latest_nav_date=nav_date,
             estimate_nav=(fetched.get("estimate_nav") if fetched else None),
         )
         db.add(fund)
@@ -86,10 +111,17 @@ async def create_holding(h_in: schemas.HoldingCreate, db: Session = Depends(get_
         nav_value = fetched.get("nav") if fetched else None
         est_value = fetched.get("estimate_nav") if fetched else None
         if nav_value:
+            nav_date_str = fetched.get("nav_date") if fetched else None
             fund.latest_nav = nav_value
+            fund.latest_nav_date = date.fromisoformat(nav_date_str) if nav_date_str else None
             current_nav = nav_value
         elif est_value:
             fund.estimate_nav = est_value
+            est_time_str = fetched.get("estimate_time") if fetched else None
+            if est_time_str:
+                fund.estimate_time = datetime.strptime(est_time_str, "%Y-%m-%d %H:%M")
+            else:
+                fund.estimate_time = datetime.now(TZ_SH)
             current_nav = est_value
         if current_nav:
             db.commit()
@@ -152,10 +184,17 @@ async def update_holding(holding_id: int, h_in: schemas.HoldingUpdate, db: Sessi
         nav_value = data.get("nav") if data else None
         est_value = data.get("estimate_nav") if data else None
         if nav_value:
+            nav_date_str = data.get("nav_date") if data else None
             fund.latest_nav = nav_value
+            fund.latest_nav_date = date.fromisoformat(nav_date_str) if nav_date_str else None
             current_nav = nav_value
         elif est_value:
             fund.estimate_nav = est_value
+            est_time_str = data.get("estimate_time") if data else None
+            if est_time_str:
+                fund.estimate_time = datetime.strptime(est_time_str, "%Y-%m-%d %H:%M")
+            else:
+                fund.estimate_time = datetime.now(TZ_SH)
             current_nav = est_value
         if current_nav:
             db.commit()

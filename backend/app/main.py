@@ -76,7 +76,7 @@ def run_capture_snapshots():
 
 
 scheduler = BackgroundScheduler(timezone=ZoneInfo("Asia/Shanghai"))
-scheduler.add_job(run_daily_settlement, CronTrigger(hour=20, minute=0), id="daily_settlement")
+scheduler.add_job(run_daily_settlement, CronTrigger(hour=21, minute=0), id="daily_settlement")
 scheduler.add_job(run_capture_snapshots, "interval", minutes=10, id="capture_snapshots")
 
 

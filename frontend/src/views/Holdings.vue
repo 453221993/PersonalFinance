@@ -24,6 +24,11 @@
           <el-input v-else v-model.number="row._editProfit" size="small" />
         </template>
       </el-table-column>
+      <el-table-column label="持有收益率" width="120">
+        <template #default="{ row }">
+          <span :style="{ color: profitColor(row.total_profit) }">{{ formatYield(row) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="当日预估" width="140">
         <template #default="{ row }">
           <span :style="{ color: profitColor(row.daily_profit) }">{{ formatMoney(row.daily_profit) }}</span>
@@ -99,6 +104,15 @@ function formatMoney(val) {
   if (val == null) return '-'
   const prefix = val > 0 ? '+' : ''
   return prefix + '¥' + val.toFixed(2)
+}
+
+function formatYield(row) {
+  if (!row.cost_nav || row.cost_nav <= 0) return '-'
+  const costBasis = row.shares * row.cost_nav
+  if (!costBasis) return '-'
+  const pct = (row.total_profit / costBasis) * 100
+  const sign = pct > 0 ? '+' : ''
+  return `${sign}${pct.toFixed(2)}%`
 }
 
 async function load() {

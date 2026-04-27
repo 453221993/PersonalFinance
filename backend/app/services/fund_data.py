@@ -17,11 +17,21 @@ async def fetch_fund_tiantian(code: str) -> Optional[dict]:
             if not match:
                 return None
             data = json.loads(match.group(1))
+            # gszzl = 估算涨跌幅（字符串，如 "1.15" 或 "-0.50"）
+            gszzl_raw = data.get("gszzl")
+            estimate_change = None
+            if gszzl_raw is not None:
+                try:
+                    estimate_change = float(gszzl_raw)
+                except (ValueError, TypeError):
+                    pass
             return {
                 "code": data.get("fundcode"),
                 "name": data.get("name"),
                 "nav": float(data.get("dwjz", 0)) or None,
+                "nav_date": data.get("jzrq"),
                 "estimate_nav": float(data.get("gsz", 0)) or None,
+                "estimate_change": estimate_change,
                 "estimate_time": data.get("gztime"),
             }
     except Exception:
@@ -44,12 +54,28 @@ async def fetch_fund_eastmoney(code: str) -> Optional[dict]:
             if not items:
                 return None
             item = items[0]
+            # 尝试提取涨跌幅（不同接口字段名可能不同）
+            estimate_change = None
+            for key in ["GSZZL", "NAVCHG", "RZDF"]:
+                if key in item:
+                    try:
+                        estimate_change = float(item[key])
+                        break
+                    except (ValueError, TypeError):
+                        pass
+            # 尝试从 GZTIME 提取净值日期（格式通常为 "2026-04-27 15:00"）
+            nav_date = None
+            gztime = item.get("GZTIME")
+            if gztime and " " in gztime:
+                nav_date = gztime.split(" ")[0]
             return {
                 "code": item.get("FCODE"),
                 "name": item.get("SHORTNAME"),
                 "nav": float(item.get("NAV", 0)) or None,
+                "nav_date": nav_date,
                 "estimate_nav": float(item.get("GSZ", 0)) or None,
-                "estimate_time": item.get("GZTIME"),
+                "estimate_change": estimate_change,
+                "estimate_time": gztime,
             }
     except Exception:
         return None

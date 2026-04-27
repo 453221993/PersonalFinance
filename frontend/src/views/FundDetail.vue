@@ -72,7 +72,9 @@ const todayChange = computed(() => {
 })
 
 const effectiveChange = computed(() =>
-  todayChange.value !== null ? todayChange.value : info.value.daily_change
+  intraday.value.daily_change !== null && intraday.value.daily_change !== undefined
+    ? intraday.value.daily_change
+    : (todayChange.value !== null ? todayChange.value : info.value.daily_change)
 )
 
 const displayDate = computed(() =>
