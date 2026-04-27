@@ -46,7 +46,7 @@
             <el-button size="small" type="danger" @click="remove(row.id)">删除</el-button>
           </template>
           <template v-else>
-            <el-button size="small" type="primary" @click="saveEdit(row)">保存</el-button>
+            <el-button size="small" type="primary" :loading="row._submitting" @click="saveEdit(row)">保存</el-button>
             <el-button size="small" @click="row._editing = false">取消</el-button>
           </template>
         </template>
@@ -77,7 +77,7 @@
       </el-form>
       <template #footer>
         <el-button @click="showAdd = false">取消</el-button>
-        <el-button type="primary" @click="submitAdd">确定</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitAdd">确定</el-button>
       </template>
     </el-dialog>
   </div>
@@ -93,6 +93,7 @@ const showAdd = ref(false)
 const addForm = ref({ fund_code: '', amount: null, total_profit: null })
 const fundOptions = ref([])
 const searching = ref(false)
+const submitting = ref(false)
 
 function profitColor(val) {
   if (val > 0) return '#f87171'
@@ -132,6 +133,8 @@ async function submitAdd() {
     ElMessage.warning('请选择基金并输入持仓金额')
     return
   }
+  if (submitting.value) return
+  submitting.value = true
   try {
     await createHolding({
       fund_code: addForm.value.fund_code,
@@ -144,6 +147,8 @@ async function submitAdd() {
     await load()
   } catch (e) {
     // handled by interceptor
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -154,6 +159,8 @@ function startEdit(row) {
 }
 
 async function saveEdit(row) {
+  if (row._submitting) return
+  row._submitting = true
   try {
     await updateHolding(row.id, { amount: row._editAmount, total_profit: row._editProfit })
     ElMessage.success('更新成功')
@@ -161,6 +168,8 @@ async function saveEdit(row) {
     await load()
   } catch (e) {
     // handled by interceptor
+  } finally {
+    row._submitting = false
   }
 }
 
