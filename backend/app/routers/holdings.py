@@ -58,12 +58,18 @@ async def get_holdings(db: Session = Depends(get_db), current_user: models.User 
 
             # 如果 current_nav 和 prev_nav 相同（都是 latest_nav），找更早的 DNV
             if current_nav == prev_nav and fund.latest_nav_date:
-                earlier = db.query(models.DailyNetValue).filter(
+                # 但今天已有 DNV 且值相同时，说明今日相对 prev_date 确实无涨跌，不回退
+                today_dnv = db.query(models.DailyNetValue).filter(
                     models.DailyNetValue.fund_code == fund.code,
-                    models.DailyNetValue.date < fund.latest_nav_date
-                ).order_by(models.DailyNetValue.date.desc()).first()
-                if earlier:
-                    prev_nav = earlier.nav
+                    models.DailyNetValue.date == today
+                ).first()
+                if not (today_dnv and today_dnv.nav == current_nav):
+                    earlier = db.query(models.DailyNetValue).filter(
+                        models.DailyNetValue.fund_code == fund.code,
+                        models.DailyNetValue.date < fund.latest_nav_date
+                    ).order_by(models.DailyNetValue.date.desc()).first()
+                    if earlier:
+                        prev_nav = earlier.nav
 
         amount = h.shares * (current_nav or 0)
         daily_profit = h.shares * (current_nav - prev_nav) if current_nav and prev_nav else 0
@@ -93,17 +99,27 @@ async def create_holding(h_in: schemas.HoldingCreate, db: Session = Depends(get_
         name = fetched.get("name") if fetched else h_in.fund_code
         nav_date_str = fetched.get("nav_date") if fetched else None
         nav_date = date.fromisoformat(nav_date_str) if nav_date_str else None
+        estimate_time = None
+        if fetched and fetched.get("estimate_time"):
+            estimate_time = datetime.strptime(fetched["estimate_time"], "%Y-%m-%d %H:%M")
         fund = models.Fund(
             code=h_in.fund_code,
             name=name or h_in.fund_code,
             latest_nav=(fetched.get("nav") if fetched else None),
             latest_nav_date=nav_date,
             estimate_nav=(fetched.get("estimate_nav") if fetched else None),
+            estimate_time=estimate_time,
         )
         db.add(fund)
         db.commit()
 
-    current_nav = fund.estimate_nav or fund.latest_nav
+    today = datetime.now(TZ_SH).date()
+    use_estimate = (
+        fund.estimate_nav is not None
+        and fund.estimate_time is not None
+        and fund.estimate_time.date() == today
+    )
+    current_nav = fund.estimate_nav if use_estimate else fund.latest_nav
     if not current_nav:
         # 尝试实时抓取（QDII 等场景下 nav 可能为空，则退回 estimate_nav）
         if fetched is None:
@@ -178,7 +194,13 @@ async def update_holding(holding_id: int, h_in: schemas.HoldingUpdate, db: Sessi
         raise HTTPException(status_code=404, detail="Holding not found")
 
     fund = h.fund
-    current_nav = fund.estimate_nav or fund.latest_nav if fund else None
+    today = datetime.now(TZ_SH).date()
+    use_estimate = (
+        fund.estimate_nav is not None
+        and fund.estimate_time is not None
+        and fund.estimate_time.date() == today
+    ) if fund else False
+    current_nav = (fund.estimate_nav if use_estimate else fund.latest_nav) if fund else None
     if not current_nav and fund:
         data = await fetch_fund_data(fund.code)
         nav_value = data.get("nav") if data else None
